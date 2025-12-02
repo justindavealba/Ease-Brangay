@@ -674,12 +674,22 @@ const ModeratorPageContent = () => {
 
   const handleUpdateCertRequestStatus = async (requestId, newStatus) => {
     try {
+      // Find the request details *before* making the API call
+      const requestDetails = certificationRequests.find(
+        (req) => req.id === requestId
+      );
+      if (!requestDetails) throw new Error("Certificate request not found.");
+
       const response = await fetch(
         `http://localhost:5000/api/certificate_requests/${requestId}/status`,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: newStatus }),
+          // Pass the resident's user_id to the backend for notification purposes
+          body: JSON.stringify({
+            status: newStatus,
+            userId: requestDetails.user_id,
+          }),
         }
       );
 
@@ -693,17 +703,12 @@ const ModeratorPageContent = () => {
       );
       setCertificationRequests(updatedRequests);
 
-      // Find the request to get more details for a better audit log message.
-      const requestDetails = certificationRequests.find(
-        (req) => req.id === requestId
-      );
-
       logAuditAction(
         "Updated Certificate Request Status",
         {
           requestId,
           newStatus,
-          certificateType: requestDetails?.type || "N/A",
+          certificateType: requestDetails.type || "N/A",
           residentName: `${requestDetails?.firstName || ""} ${
             requestDetails?.lastName || ""
           }`.trim(),
@@ -712,27 +717,6 @@ const ModeratorPageContent = () => {
       );
 
       // TODO: Convert this notification logic to use the database instead of localStorage
-      const requestToUpdate = certificationRequests.find(
-        (req) => req.id === requestId
-      );
-      const userProfile = JSON.parse(localStorage.getItem("userProfile"));
-      const moderatorName = userProfile?.name || "Moderator";
-      const notif = {
-        id: Date.now() + 1,
-        type: "cert_update",
-        message: `Your request for "${
-          requestToUpdate.type
-        }" has been ${newStatus.toLowerCase()} by ${moderatorName}.`,
-        requestId: requestId,
-        isRead: false,
-        date: Date.now(),
-      };
-      const currentNotifs =
-        JSON.parse(localStorage.getItem("notifications")) || [];
-      localStorage.setItem(
-        "notifications",
-        JSON.stringify([notif, ...currentNotifs])
-      );
     } catch (error) {
       console.error("Failed to update certificate status:", error);
       alert("Error: Could not update the request status. Please try again.");
@@ -1360,11 +1344,12 @@ const ModeratorPageContent = () => {
     const totalImages = postImages.length;
     const visibleImages = totalImages > 3 ? postImages.slice(0, 3) : postImages;
 
+    const containerClass = `update-images update-images-${
+      totalImages === 1 ? "single" : Math.min(totalImages, 4)
+    }`;
+
     return (
-      <div
-        className={`update-images update-images-${Math.min(totalImages, 4)}`}
-      >
-                       {" "}
+      <div className={containerClass}>
         {visibleImages.map((img, index) => (
           <img
             src={`http://localhost:5000${img}`}
@@ -1373,17 +1358,14 @@ const ModeratorPageContent = () => {
             onClick={() => onClickFunction(postImages, index)}
           />
         ))}
-                       {" "}
         {totalImages >= 4 && (
           <div
             className="image-count-overlay"
             onClick={() => onClickFunction(postImages, 3)}
           >
-                                    <span>+{totalImages - 3}</span>             
-                 {" "}
+            <span>+{totalImages - 3}</span>
           </div>
         )}
-                   {" "}
       </div>
     );
   }; // --- Image Rendering Logic (for post modal preview) ---

@@ -353,7 +353,24 @@ const ResidentPageContent = () => {
       );
       if (!response.ok) throw new Error("Failed to edit comment.");
 
-      await loadData(); // Refetch all data to show the update
+      // Optimistically update the comment in the local state
+      setPosts((prevPosts) =>
+        prevPosts.map((post) => {
+          // Find the post that contains the comment
+          const currentComments = post.comments
+            ? JSON.parse(post.comments)
+            : [];
+          const commentIndex = currentComments.findIndex(
+            (c) => c.id === commentId
+          );
+
+          if (commentIndex > -1) {
+            currentComments[commentIndex].text = newText;
+            return { ...post, comments: JSON.stringify(currentComments) };
+          }
+          return post;
+        })
+      );
       toast.success("Comment updated.");
       logAuditAction("Edited Comment", { commentId, newText }, "resident");
     } catch (error) {
@@ -721,10 +738,12 @@ const ResidentPageContent = () => {
     const totalImages = postImages.length;
     const visibleImages = totalImages > 3 ? postImages.slice(0, 3) : postImages;
 
+    const containerClass = `update-images update-images-${
+      totalImages === 1 ? "single" : Math.min(totalImages, 4)
+    }`;
+
     return (
-      <div
-        className={`update-images update-images-${Math.min(totalImages, 4)}`}
-      >
+      <div className={containerClass}>
         {visibleImages.map((img, index) => (
           <img
             src={`http://localhost:5000${img}`}

@@ -3,6 +3,15 @@
 html,
 body {
   height: auto;
+  /* Hide scrollbar for Firefox */
+  scrollbar-width: none;
+  /* Hide scrollbar for IE and Edge */
+  -ms-overflow-style: none;
+}
+
+/* Hide scrollbar for Chrome, Safari and Opera */
+body::-webkit-scrollbar {
+  display: none;
 }
 
 .landing-page {
@@ -369,7 +378,7 @@ body {
   color: #f8f9fa;
   padding: 4rem 5% 2rem;
   position: relative; /* Establish a stacking context */
-  z-index: 999; /* Ensure it's below the back-to-top button */
+  z-index: 998; /* Lowered to ensure it's below the back-to-top button */
 }
 
 .footer-content {
@@ -476,7 +485,7 @@ body {
 .animate-on-scroll {
   /* Transitions removed for instant appearance */
 }
-ww
+
 /* --- Back to Top Button --- */
 .back-to-top-btn {
   position: fixed;
@@ -496,8 +505,9 @@ ww
   box-shadow: 0 6px 20px rgba(13, 71, 161, 0.3);
   z-index: 1040; /* Ensure it's above the footer and most other content */
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  opacity: 0; /* Hidden by default, controlled by JS */
+  opacity: 0; /* Hidden by default */
   transform: translateY(20px); /* Start off-screen for animation */
+  pointer-events: none; /* Non-interactive when hidden */
 }
 
 @keyframes popIn {
@@ -520,6 +530,7 @@ ww
 .back-to-top-btn.visible {
   opacity: 1;
   transform: translateY(0);
+  pointer-events: auto; /* Make it interactive when visible */
 }
 
 /* Value Proposition Section */
@@ -767,10 +778,20 @@ ww
 
 .team-member-card {
   background: #fff;
+  background-size: cover;
+  background-position: center;
+  position: relative;
   padding: 2rem;
   border-radius: 16px;
   box-shadow: 0 8px 25px rgba(0, 0, 0, 0.06);
   transition: transform 0.3s ease, box-shadow 0.3s ease;
+  color: #343a40; /* Changed from white to a dark color for readability */
+}
+
+.team-member-card h4,
+.team-member-card p {
+  position: relative;
+  z-index: 1;
 }
 
 .team-member-card:hover {
@@ -782,7 +803,6 @@ ww
   font-size: 1.4rem;
   font-weight: 600;
   margin-bottom: 0.25rem;
-  color: #343a40;
 }
 
 .team-member-role {

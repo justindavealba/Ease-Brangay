@@ -123,44 +123,47 @@ const ResidentPageContent = () => {
     }
   }, [isAnyModalOpen]);
 
-  // --- Real-time Notification Polling ---
+  // --- Real-time Polling for Badges ---
   useEffect(() => {
     const userProfile = JSON.parse(localStorage.getItem("userProfile"));
     if (!userProfile?.id) return;
 
-    const pollNotifications = async () => {
+    const pollForUpdates = async () => {
       try {
-        const response = await fetch(
-          `http://localhost:5000/api/notifications/${userProfile.id}`
-        );
-        if (response.ok) {
-          const serverNotifications = await response.json();
+        const [inboxRes, reportsRes, notifRes] = await Promise.all([
+          fetch(`http://localhost:5000/api/resident_inbox/${userProfile.id}`),
+          fetch(`http://localhost:5000/api/reports/user/${userProfile.id}`),
+          fetch(`http://localhost:5000/api/notifications/${userProfile.id}`),
+        ]);
 
-          // Find notifications that are on the server but not in the current state
-          const newNotifications = serverNotifications.filter(
-            (serverNotif) =>
-              !notifications.some(
-                (localNotif) => localNotif.id === serverNotif.id
-              )
-          );
+        if (inboxRes.ok) {
+          const newInbox = await inboxRes.json();
+          if (JSON.stringify(newInbox) !== JSON.stringify(inboxMessages)) {
+            setInboxMessages(newInbox);
+          }
+        }
 
-          if (newNotifications.length > 0) {
-            // Show a toast for each new notification
-            newNotifications.forEach((notif) => {
-              toast.info(notif.message);
-            });
-            // Update the state with all notifications from the server
-            setNotifications(serverNotifications);
+        if (reportsRes.ok) {
+          const newReports = await reportsRes.json();
+          if (JSON.stringify(newReports) !== JSON.stringify(userReports)) {
+            setUserReports(newReports);
+          }
+        }
+
+        if (notifRes.ok) {
+          const newNotifs = await notifRes.json();
+          if (JSON.stringify(newNotifs) !== JSON.stringify(notifications)) {
+            setNotifications(newNotifs);
           }
         }
       } catch (error) {
-        console.error("Polling for notifications failed:", error);
+        console.error("Polling for updates failed:", error);
       }
     };
 
-    const intervalId = setInterval(pollNotifications, 15000); // Poll every 15 seconds
+    const intervalId = setInterval(pollForUpdates, 10000); // Poll every 10 seconds
     return () => clearInterval(intervalId); // Cleanup on component unmount
-  }, [notifications]); // Rerun if local notifications state changes
+  }, [inboxMessages, userReports, notifications]); // Re-run if local state changes
 
   const getCategoryClass = (categoryName) => {
     if (!categoryName) return "category-general";

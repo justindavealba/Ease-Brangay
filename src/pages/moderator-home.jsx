@@ -422,6 +422,60 @@ const ModeratorPageContent = () => {
     return () => window.removeEventListener("storage", handleStorageChange);
   }, []); // Run only once on mount. `loadData` is stable.
 
+  // --- NEW: Real-time Polling for Badges ---
+  useEffect(() => {
+    const userProfile = JSON.parse(localStorage.getItem("userProfile"));
+    if (!userProfile?.id) return;
+
+    const pollForUpdates = async () => {
+      try {
+        // Fetch only the data needed for badges to be efficient
+        const [certsRes, notifRes, reportsRes] = await Promise.all([
+          fetch(
+            `http://localhost:5000/api/certificate_requests/moderator/${userProfile.id}`
+          ),
+          fetch(`http://localhost:5000/api/notifications/${userProfile.id}`),
+          fetch(
+            `http://localhost:5000/api/reports/moderator/${userProfile.id}`
+          ),
+        ]);
+
+        if (certsRes.ok) {
+          const newCerts = await certsRes.json();
+          // Only update state if the data has actually changed
+          if (
+            JSON.stringify(newCerts) !== JSON.stringify(certificationRequests)
+          ) {
+            setCertificationRequests(newCerts);
+          }
+        }
+
+        if (notifRes.ok) {
+          const newNotifs = await notifRes.json();
+          if (
+            JSON.stringify(newNotifs) !== JSON.stringify(moderatorNotifications)
+          ) {
+            setModeratorNotifications(newNotifs);
+          }
+        }
+
+        if (reportsRes.ok) {
+          const newReports = await reportsRes.json();
+          // Only update state if the data has actually changed
+          if (JSON.stringify(newReports) !== JSON.stringify(allReports)) {
+            setAllReports(newReports);
+          }
+        }
+      } catch (error) {
+        console.error("Polling for updates failed:", error);
+      }
+    };
+
+    const intervalId = setInterval(pollForUpdates, 10000); // Poll every 10 seconds
+
+    return () => clearInterval(intervalId); // Cleanup on component unmount
+  }, [certificationRequests, moderatorNotifications, allReports]); // Re-run if local state changes
+
   const filteredPosts = useMemo(() => {
     if (filterCategory === "All") {
       return posts;

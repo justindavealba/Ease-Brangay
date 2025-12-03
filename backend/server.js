@@ -111,10 +111,16 @@ cron.schedule('0 * * * *', async () => {
 // Register endpoint
 app.post("/register", async (req, res) => {
   const { firstName, middleName, lastName, dob, gender, email, username, password, barangay } = req.body;
+  
+  // Get a connection from the pool to manage the transaction
+  const connection = await db.promise().getConnection();
 
   try {
+    // Start the transaction
+    await connection.beginTransaction();
+
     // Check if username or email already exists
-    const [existingUsers] = await db.promise().query(
+    const [existingUsers] = await connection.query(
       "SELECT username, email FROM users WHERE username = ? OR email = ?",
       [username, email]
     );
@@ -122,56 +128,71 @@ app.post("/register", async (req, res) => {
     if (existingUsers.length > 0) {
       const isEmailTaken = existingUsers.some(user => user.email === email);
       const isUsernameTaken = existingUsers.some(user => user.username === username);
-      if (isEmailTaken) return res.status(400).json({ message: "This email address is already registered." });
-      if (isUsernameTaken) return res.status(400).json({ message: "This username is already taken." });
+      // No need to rollback here, as we haven't changed anything yet
+      if (isEmailTaken) {
+        return res.status(400).json({ message: "This email address is already registered." });
+      }
+      if (isUsernameTaken) {
+        return res.status(400).json({ message: "This username is already taken." });
+      }
     }
 
     // Find the barangay ID from the barangay name
-    const [barangayRows] = await db.promise().query(
+    const [barangayRows] = await connection.query(
       "SELECT id FROM barangays WHERE name = ?",
       [barangay]
     );
 
     if (barangayRows.length === 0) {
-      return res.status(400).json({ message: "Invalid barangay selected" });
+      return res.status(400).json({ message: "Invalid barangay selected." });
     }
     const barangayId = barangayRows[0].id;
 
     // Hash the password
     const hashedPassword = await bcrypt.hash(password, 10);
-
     // Generate a verification token
     const verificationToken = crypto.randomBytes(32).toString('hex');
     const verificationExpires = new Date(Date.now() + 24 * 3600000); // 24 hours
 
     // Insert user into database
-    const [result] = await db.promise().query(
+    const [result] = await connection.query(
       `INSERT INTO users 
        (firstName, middleName, lastName, dob, gender, email, username, password, role, status, verified, barangay_id, verification_token, verification_expires) 
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'resident', 'active', 0, ?, ?, ?)`,
       [firstName, middleName, lastName, dob, gender, email, username, hashedPassword, barangayId, verificationToken, verificationExpires]
     );
 
-    // Send verification email
+    // Attempt to send verification email
     const verificationLink = `http://localhost:5175/verify-email/${verificationToken}`;
     const mailOptions = {
       from: `"${process.env.EMAIL_SENDER_NAME || 'EaseBarangay Support'}" <${process.env.EMAIL_USER}>`,
       to: email,
       subject: 'Verify Your EaseBarangay Account',
       html: `
-        <p>Hello ${username},</p>
-        <p>Thank you for registering. Please click the link below to verify your account:</p>
-        <p><a href="${verificationLink}">${verificationLink}</a></p>
-        <p>This link will expire in 24 hours.</p>
+        <p>Hello ${username},</p><p>Thank you for registering. Please click the link below to verify your account:</p><p><a href="${verificationLink}">${verificationLink}</a></p><p>This link will expire in 24 hours.</p>
       `,
     };
 
     await transporter.sendMail(mailOptions);
 
+    // If email is sent successfully, commit the transaction
+    await connection.commit();
+
     res.json({ message: "User registered successfully", userId: result.insertId });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: "Server error" });
+    // If any error occurs, rollback the transaction
+    await connection.rollback();
+
+    if (err.code === 'EAUTH') {
+      // This specific error means the email server rejected the login.
+      return res.status(500).json({ message: "Could not send verification email. Please check server configuration." });
+    }
+    // For any other errors (database issues, etc.)
+    res.status(500).json({ message: "An internal server error occurred during registration. Please try again." });
+  } finally {
+    // Always release the connection back to the pool
+    connection.release();
   }
 });
 
@@ -1672,6 +1693,43 @@ app.put("/api/moderator_inbox/:messageId/status", async (req, res) => {
   } catch (err) {
     console.error("Failed to update moderator inbox status:", err);
     res.status(500).json({ message: "Server error" });
+  }
+});
+
+// --- NEW: Public Contact Us Endpoint ---
+app.post("/api/contact-us", async (req, res) => {
+  const { name, email, message } = req.body;
+
+  if (!name || !email || !message) {
+    return res.status(400).json({ message: "Name, email, and message are required." });
+  }
+
+  // The email address where you want to receive contact form submissions.
+  // It's best to use an environment variable for this.
+  const contactRecipient = process.env.CONTACT_EMAIL || process.env.EMAIL_USER;
+
+  const mailOptions = {
+    from: `"${process.env.EMAIL_SENDER_NAME || 'EaseBarangay Contact Form'}" <${process.env.EMAIL_USER}>`,
+    to: contactRecipient,
+    subject: `New Contact Form Submission from ${name}`,
+    replyTo: email, // So you can reply directly to the user's email
+    html: `
+      <p>You have received a new message from your website's contact form.</p>
+      <hr>
+      <p><strong>Name:</strong> ${name}</p>
+      <p><strong>Email:</strong> ${email}</p>
+      <p><strong>Message:</strong></p>
+      <p>${message}</p>
+      <hr>
+    `,
+  };
+
+  try {
+    await transporter.sendMail(mailOptions);
+    res.json({ message: "Thank you for your message. We will get back to you shortly." });
+  } catch (err) {
+    console.error("Contact Us email error:", err);
+    res.status(500).json({ message: "Failed to send message. Please try again later." });
   }
 });
 
